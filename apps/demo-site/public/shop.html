@@ -7,6 +7,8 @@
 body{font-family:system-ui,sans-serif;margin:0;background:#f8fafc;color:#0f172a}
 header{display:flex;justify-content:space-between;align-items:center;padding:14px 24px;background:#0f172a;color:#fff}
 header .who{font-size:13px;color:#cbd5e1}
+.cats{display:flex;flex-wrap:wrap;gap:6px;max-width:60%;font-size:11px}.cats a{color:#94a3b8;text-decoration:none}
+header .cart{color:#fff;font-weight:600;text-decoration:none;margin-left:12px}
 main{max-width:900px;margin:24px auto;padding:0 16px}
 form{display:flex;gap:8px;margin-bottom:20px}form input{flex:1;padding:11px;border:1px solid #cbd5e1;border-radius:10px;font-size:15px}
 form button{padding:11px 18px;border:0;border-radius:10px;background:#2563eb;color:#fff;font-weight:600}
@@ -19,7 +21,7 @@ form button{padding:11px 18px;border:0;border-radius:10px;background:#2563eb;col
 </style>
 </head>
 <body>
-<header><strong>VeilMart</strong><span class="who">Signed in as Ajay Kumar · ajay.kumar@example.com</span></header>
+<header><strong>VeilMart</strong><nav class="cats" aria-label="Categories"><a href="#">Mobiles</a><a href="#">Fashion</a><a href="#">Electronics</a><a href="#">Home</a><a href="#">Appliances</a><a href="#">Beauty</a><a href="#">Toys</a><a href="#">Grocery</a><a href="#">Sports</a><a href="#">Books</a><a href="#">Furniture</a><a href="#">Travel</a><a href="#">Two Wheelers</a><a href="#">Gifts</a><a href="#">Health</a><a href="#">Baby Care</a><a href="#">Kitchen</a><a href="#">Pet Supplies</a><a href="#">Stationery</a><a href="#">Music</a><a href="#">Cameras</a><a href="#">Gaming</a><a href="#">Tablets</a><a href="#">Wearables</a><a href="#">Audio</a><a href="#">TVs</a><a href="#">Printers</a><a href="#">Monitors</a><a href="#">Storage</a><a href="#">Networking</a><a href="#">Smart Home</a><a href="#">Lighting</a><a href="#">Decor</a><a href="#">Bedding</a><a href="#">Bath</a><a href="#">Garden</a><a href="#">Tools</a><a href="#">Automotive</a><a href="#">Footwear</a><a href="#">Watches</a><a href="#">Jewellery</a><a href="#">Bags</a><a href="#">Eyewear</a><a href="#">Ethnic Wear</a><a href="#">Winter Wear</a><a href="#">Sportswear</a><a href="#">Fitness</a><a href="#">Cycling</a><a href="#">Outdoor</a><a href="#">Kids Fashion</a><a href="#">School Supplies</a><a href="#">Art & Craft</a><a href="#">Instruments</a><a href="#">Movies</a><a href="#">Software</a><a href="#">Offers</a><a href="#">Gift Cards</a><a href="#">Sell on VeilMart</a><a href="#">Become a Seller</a><a href="#">Download App</a></nav><span class="who">Signed in as Ajay Kumar · ajay.kumar@example.com</span><a class="cart" href="cart.html">Cart</a></header>
 <main>
   <h1>Electronics</h1>
   <form action="shop.html" method="get" role="search">

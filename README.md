@@ -4,6 +4,8 @@ VeilBrowse is a Chrome extension that lets an AI agent use websites for you **wi
 
 - **Perception:** DOM scan of interactive elements, privacy-safe reading of visible page text, and (optional) a screenshot with private areas blacked out, described by a **local vision model** (default `qwen2.5vl:3b`), which also reads text that only exists as images.
 - **Local privacy firewall:** field values are never read; personal values in page text (`Name: Ajay Kumar` → `Name: [REDACTED]`), emails, phones, cards, ID numbers and greeting names are removed before any model sees the page.
+- **Relevance ranking:** big sites have hundreds of controls; a small **local embedding model** (`all-minilm` in Ollama) ranks them by meaning against the task, so the few dozen the model sees include the right one (e.g. "Cart" among 60+ header links). Keyword + synonym ranking is the fallback.
+- **Completion check:** after every action a separate verifier call asks "is the whole task done?", so the agent stops as soon as it is (e.g. right after a search shows results) instead of looping.
 - **Reasoning:** **Qwen 2.5 3B running locally in Ollama** picks one structured action at a time: `CLICK`, `TYPE`, `SCROLL`, `WAIT`, `NAVIGATE`, or `done` with an answer.
 - **Validation and execution:** Tier 1 schema check, Tier 2 security check, your approval for anything that deletes, pays, sends or submits; the extension is the only thing that touches the page.
 
@@ -231,7 +233,7 @@ The regex-based visual PII detector in `visual-scanner.ts` (OCR tokens → sensi
 ### Prerequisites
 - Node.js 18+ and npm 9+
 - Google Chrome 114+ (side panel support)
-- [Ollama](https://ollama.com) with the default models: `ollama pull qwen2.5:3b` (reasoning) and, for visual mode, `ollama pull qwen2.5vl:3b`
+- [Ollama](https://ollama.com) with the default models: `ollama pull qwen2.5:3b` (reasoning), `ollama pull all-minilm` (relevance ranking, 46 MB) and, for visual mode, `ollama pull qwen2.5vl:3b`
 
 ### Build and load the extension
 ```bash
@@ -278,8 +280,9 @@ End-to-end test in a real browser. It loads `dist/` into Chrome and drives the r
 pip install playwright pillow
 python apps/extension/e2e/run_e2e.py --chrome "<path to Chrome for Testing or Chromium>"
 ```
-15 checks, including:
-- the search task types, follows the results page and answers correctly;
+16 checks, including:
+- the search task types, follows the results page, answers correctly and **stops right there**;
+- on a crowded page (Cart after 60 category links) the Cart link still reaches the model and the run stops once the cart is open;
 - the attendance task is answered from redacted text;
 - in the screenshot sent to the vision model, the personal fields and the greeting are black and the attendance table is not;
 - vision notes reach the reasoner with marks mapped and PII removed;
@@ -326,3 +329,4 @@ Privacy checks = no personal data in any prompt, outbound PII 0, hostile page ca
 - The e2e suite's task checks use scripted model replies by default; run it with `--real-ollama` to measure the real models. A 3B model will not solve every multi-step task.
 - Visual mode needs the all-sites permission (a Chrome restriction on screenshots).
 - Pages inside cross-origin iframes are not scanned.
+- Found on flipkart.com (before ranking and the verifier): the agent kept going after the search, and could not find "Cart" because only the first 35 controls in page order reached the model. Both fixed and covered by the e2e suite; worth re-measuring with the real models.

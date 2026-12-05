@@ -41,6 +41,11 @@ export interface Observation {
 export interface StepProvider {
   readonly providerId: string;
   nextStep(task: string, context: UnifiedSanitizedContext, history: StepRecord[], observation?: Observation): Promise<AgentStep>;
+  /**
+   * Verifier: after an action ran, is the WHOLE task complete now? Small models rarely say
+   * "done" by themselves while choosing the next action, so this is asked separately.
+   */
+  checkDone?(task: string, context: UnifiedSanitizedContext, history: StepRecord[], observation?: Observation): Promise<{ done: boolean; summary: string }>;
 }
 
 export type LoopStatus = 'COMPLETED' | 'BLOCKED' | 'STOPPED' | 'ERROR' | 'NAVIGATING';
@@ -79,6 +84,8 @@ export interface LoopDeps {
   settleMs?: number;
   /** How many rejected actions the model may correct before the run is blocked. */
   maxCorrections?: number;
+  /** Reorder the sanitized controls by relevance to the task (semantic ranking). */
+  rank?: (task: string, context: UnifiedSanitizedContext) => Promise<UnifiedSanitizedContext>;
 }
 
 function isSameAction(raw: unknown, prev: StepRecord): boolean {
@@ -171,18 +178,42 @@ export async function runAgentLoop(deps: LoopDeps): Promise<LoopResult> {
       currentStep: 'Sensitive information protected locally',
     });
 
-    // 3. Understand + decide.
+    // 3a. Rank controls by relevance to the task, so the model sees the ones that matter.
+    let ranked = context;
+    if (deps.rank) {
+      try {
+        ranked = await deps.rank(deps.task, context);
+      } catch {
+        ranked = context;
+      }
+    }
+
+    // 3b. Verify: after an action ran, is the whole task already complete?
+    const lastStep = steps[steps.length - 1];
+    if (deps.provider.checkDone && lastStep && lastStep.outcome === 'EXECUTED') {
+      deps.emit({ type: 'AGENT_STATUS_UPDATE', status: 'REASONING', step: i, currentStep: 'Checking whether the task is complete' });
+      try {
+        const verdict = await deps.provider.checkDone(deps.task, ranked, steps, observation);
+        if (verdict.done) return finish('COMPLETED', verdict.summary || 'The task is complete.');
+      } catch {
+        /* verifier failure is not fatal: continue with the next step */
+      }
+      const stoppedAfterCheck = stopCheck();
+      if (stoppedAfterCheck) return stoppedAfterCheck;
+    }
+
+    // 3c. Understand + decide.
     deps.emit({ type: 'AGENT_STATUS_UPDATE', status: 'REASONING', step: i, currentStep: 'Deciding the next step' });
     let next: AgentStep;
     try {
-      next = await deps.provider.nextStep(deps.task, context, steps, pendingFeedback ? { ...observation, feedback: pendingFeedback } : observation);
+      next = await deps.provider.nextStep(deps.task, ranked, steps, pendingFeedback ? { ...observation, feedback: pendingFeedback } : observation);
       pendingFeedback = undefined;
       // Repeat guard: an action identical to the last successful one on this page is not run.
       // The model is told once that it already worked and asked again.
       const prev = [...steps].reverse().find((s) => s.outcome === 'EXECUTED');
       if (!next.done && prev && prev.pageTitle === context.pageTitle && isSameAction(next.action, prev)) {
         deps.emit({ type: 'AGENT_STATUS_UPDATE', status: 'REASONING', step: i, currentStep: 'Checking whether the task is already done' });
-        next = await deps.provider.nextStep(deps.task, context, steps, {
+        next = await deps.provider.nextStep(deps.task, ranked, steps, {
           ...observation,
           feedback:
             `You proposed ${prev.action}${prev.targetLabel ? ` "${prev.targetLabel}"` : ''} again, but it already succeeded in step ${prev.step}. ` +

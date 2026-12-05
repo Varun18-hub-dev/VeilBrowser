@@ -31,7 +31,9 @@ export type VeilBrowseMessageType =
   // Content script -> background: an action is navigating away; resume on the next page
   | 'AGENT_NAVIGATING'
   // Content script -> background: screenshot + local vision model (sensitive regions masked)
-  | 'VISUAL_PERCEPTION_REQUEST';
+  | 'VISUAL_PERCEPTION_REQUEST'
+  // Content script -> background: embed sanitized control labels + task with a local model
+  | 'EMBED_REQUEST';
 
 /** Base message — all messages extend this */
 export interface VeilBrowseMessage {
@@ -74,6 +76,8 @@ export interface RunAgentTaskFromPanelMessage extends VeilBrowseMessage {
 export interface VeilBrowseSettings {
   textModel: string;
   visionModel: string;
+  /** Local embedding model for ranking page controls by meaning (falls back to keywords if missing). */
+  embedModel: string;
   /** Per-call time limit for the local model, in seconds (CPU-only machines need minutes). */
   timeoutSec: number;
 }
@@ -81,6 +85,7 @@ export interface VeilBrowseSettings {
 export const DEFAULT_SETTINGS: VeilBrowseSettings = {
   textModel: 'qwen2.5:3b',
   visionModel: 'qwen2.5vl:3b',
+  embedModel: 'all-minilm',
   timeoutSec: 600,
 };
 

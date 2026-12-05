@@ -82,7 +82,8 @@ try:
             page = ctx.new_page()
             page.goto(url)
             page.wait_for_timeout(800)
-            tab_id = sw.evaluate("async (u) => (await chrome.tabs.query({})).find(t => t.url === u).id", page.url)
+            # newest tab with this URL (several scenarios open the same page)
+            tab_id = sw.evaluate("async (u) => Math.max(...(await chrome.tabs.query({})).filter(t => t.url === u).map(t => t.id))", page.url)
             return page, tab_id
 
         def run_ui(*a, **k):
@@ -192,6 +193,12 @@ try:
         R["4_cheapest_laptop"] = run_ui(shop, shop_tab, "Find the cheapest laptop under ₹60,000", shot="panel_cheapest_laptop.png")
         R["4_shop_url_after"] = shop.url
 
+        # 4b. Crowded page (like Flipkart): Cart comes after 60 category links. Ranking must surface it,
+        #     and the verifier must stop once the cart page is open.
+        shop2, shop2_tab = open_site("http://127.0.0.1:3001/shop.html")
+        R["4b_open_cart"] = run_ui(shop2, shop2_tab, "Open my cart")
+        R["4b_url_after"] = shop2.url
+
         # 5. Read-only task on a page full of personal data (plan example).
         portal, portal_tab = open_site("http://127.0.0.1:3001/portal.html")
         R["5_attendance"] = run_ui(portal, portal_tab, "Open my college portal and check my attendance", shot="panel_attendance.png")
@@ -273,6 +280,7 @@ checks = {
     "declined destructive click did not run": R["3_declined"].get("status") == "STOPPED" and not R.get("3_deleted_after_decline"),
     "approved destructive click ran": R.get("3_deleted_after_approve"),
     "search typed, page navigated, task resumed and answered": "Lumen Air 13" in R["4_cheapest_laptop"].get("result", "") and "q=" in R.get("4_shop_url_after", ""),
+    "crowded page: relevant control found by ranking, run stops when done": "cart.html" in R.get("4b_url_after", "") and R["4b_open_cart"].get("status") == "COMPLETED" and len(R["4b_open_cart"].get("steps", [])) == 1,
     "read-only task answered from redacted page text": "82%" in R["5_attendance"].get("result", "") and "Natural Language Processing" in R["5_attendance"].get("result", ""),
     "vision model received a screenshot": R.get("6_vision_calls", 0) >= 1,
     "personal fields blacked out in the screenshot": bool(R.get("6_screenshot_personal_cells_brightness")) and max(R["6_screenshot_personal_cells_brightness"] + [R.get("6_screenshot_greeting_brightness", 255)]) < 20,

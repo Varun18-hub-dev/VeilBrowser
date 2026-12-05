@@ -26,6 +26,46 @@ def section(text, name):
     return m.group(1) if m else ""
 
 
+VERIFIER_MARK = "You check whether a web browsing task is COMPLETE"
+
+
+def verify(user):
+    """Stand-in verifier: is the whole task done on the current page?"""
+    task = re.search(r'Task: "(.*?)"', user).group(1).lower()
+    actions = section(user, "Actions taken")
+    page = re.search(r'Current page: "(.*?)"', user).group(1)
+    text = section(user, "Page text")
+    if "cart" in task:
+        return {"done": "cart" in page.lower(), "answer": "Your cart is open: 2 items, subtotal ₹42,889." if "cart" in page.lower() else ""}
+    if "cheapest" in task:
+        prices = re.findall(r"₹([\d,]+)", text)
+        if not prices:
+            return {"done": False, "answer": ""}
+        return {"done": True, "answer": decide_cheapest(text)}
+    return {"done": "-> EXECUTED" in actions, "answer": "Finished the requested step."}
+
+
+def decide_cheapest(text):
+    lines = text.split("\n")
+    items = []
+    for i, line in enumerate(lines):
+        m = re.match(r"₹([\d,]+)$", line.strip())
+        if m and i > 0:
+            items.append((int(m.group(1).replace(",", "")), lines[i - 1].strip()))
+    under = sorted(p for p in items if p[0] < 60000)
+    return f"The cheapest laptop under ₹60,000 is {under[0][1]} at ₹{under[0][0]:,}." if under else "No laptop under ₹60,000."
+
+
+def fake_embed(texts):
+    """Toy embedding: words -> concept dimensions (cart/basket/bag share one), so ranking is by meaning."""
+    concepts = [("cart", "basket", "bag"), ("order", "orders", "purchase"), ("search", "find"), ("notification", "alert"), ("laptop", "notebook")]
+    out = []
+    for t in texts:
+        low = t.lower()
+        out.append([1.0 if any(w in low for w in group) else 0.0 for group in concepts] + [0.05])
+    return out
+
+
 def decide(user):
     task = re.search(r'User task: "(.*?)"', user).group(1).lower()
     history = section(user, "Actions taken so far")
@@ -38,9 +78,13 @@ def decide(user):
     allowed = [e for e in els if e["decision"] == "ALLOWED"]
     find = lambda w: next((e for e in allowed if w in (e.get("label") or "").lower()), None)
 
+    if "cart" in task:
+        carts = [e for e in allowed if "cart" in (e.get("label") or "").lower()]
+        return {"action": "CLICK", "targetId": min(carts, key=lambda e: len(e["label"]))["id"]}
     if "cheapest" in task:
         if "TYPE" not in history:
-            return {"action": "TYPE", "targetId": find("search")["id"], "text": "laptop", "submit": True}
+            box = next(e for e in allowed if "search" in (e.get("label") or "").lower() and e["role"] in ("searchbox", "textbox", "combobox"))
+            return {"action": "TYPE", "targetId": box["id"], "text": "laptop", "submit": True}
         lines = text.split("\n")
         items = []
         for i, line in enumerate(lines):
@@ -90,7 +134,8 @@ class H(BaseHTTPRequestHandler):
         else:
             LOG.write(json.dumps(body) + "\n")
             try:
-                content = json.dumps(decide(msg["content"]))
+                is_verifier = VERIFIER_MARK in body["messages"][0]["content"]
+                content = json.dumps(verify(msg["content"]) if is_verifier else decide(msg["content"]))
             except Exception as e:  # make failures visible in the run
                 content = json.dumps({"done": True, "summary": f"FAKE MODEL ERROR: {e}"})
         LOG.flush()

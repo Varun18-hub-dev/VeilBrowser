@@ -7,6 +7,7 @@ import { runAgentLoop, type AgentStep, type Observation, type StepProvider, type
 import { collectPageTextDetailed } from './page-text';
 import { buildVisualRequest, mapMarksToIds } from './visual';
 import { isSearchField } from './action-validator';
+import { rankByRelevance } from './relevance';
 import {
   SensitiveElementType,
   type DomScanResultMessage,
@@ -161,6 +162,25 @@ function bootstrap(): void {
     };
   }
 
+  // Local embeddings for relevance ranking, cached per label for the lifetime of the page.
+  const embedCache = new Map<string, number[]>();
+  let embedUnavailable = false;
+  async function embed(texts: string[]): Promise<number[][] | null> {
+    if (embedUnavailable) return null;
+    const missing = [...new Set(texts.filter((t) => !embedCache.has(t)))];
+    if (missing.length) {
+      const r = (await chrome.runtime.sendMessage({ type: 'EMBED_REQUEST', texts: missing.slice(0, 600) })) as
+        | { ok: boolean; embeddings?: number[][]; error?: string }
+        | undefined;
+      if (!r?.ok || !r.embeddings || r.embeddings.length !== Math.min(missing.length, 600)) {
+        embedUnavailable = true; // fall back to keyword ranking for this page
+        return null;
+      }
+      missing.slice(0, 600).forEach((t, i) => embedCache.set(t, r.embeddings![i]));
+    }
+    return texts.every((t) => embedCache.has(t)) ? texts.map((t) => embedCache.get(t)!) : null;
+  }
+
   async function runAgentPipeline(p: StartAgentTaskMessage['payload']): Promise<void> {
     agentRunning = true;
     stopReason = null;
@@ -178,6 +198,7 @@ function bootstrap(): void {
         emit: postToPanel,
         confirm: askUserToConfirm,
         shouldStop: () => stopReason,
+        rank: async (task, ctx) => (await rankByRelevance(task, ctx, p.provider === 'mock' ? undefined : embed)).context,
         history: p.history as StepRecord[],
         piiMaskedSoFar: p.piiMasked,
         maxSteps: p.maxSteps,

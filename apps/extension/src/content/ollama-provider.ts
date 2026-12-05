@@ -77,6 +77,19 @@ Task: "what is my order status". Page text: "Order #123 | Shipped"
 Task: "search for headphones". Element: e2 | searchbox | "Search"
 {"thought": "I need to search first.", "done": false, "action": "TYPE", "targetId": "e2", "text": "headphones", "submit": true}`;
 
+export const DONE_SCHEMA: Record<string, unknown> = {
+  type: 'object',
+  properties: { done: { type: 'boolean' }, answer: { type: 'string' } },
+  required: ['done', 'answer'],
+};
+
+const VERIFIER_PROMPT = `You check whether a web browsing task is COMPLETE. Reply with ONE JSON object:
+{"done": true or false, "answer": "<if done: the answer or what was achieved, with actual values from the page>"}
+done=true only if the WHOLE task is achieved: what the user asked for is now shown on the page, or the actions taken did it.
+Examples: task "search for laptops under 50000" -> done=true once a results page for that search is shown.
+Task "open my cart" -> done=true once the page is the cart. Task "add the first laptop to cart" -> NOT done after only searching.
+If the task asks a question and the answer is in the page text, done=true and give the answer.`;
+
 /**
  * OllamaReasoningProvider — local LLM (default Qwen 2.5 3B) through Ollama.
  *
@@ -176,6 +189,35 @@ export class OllamaReasoningProvider implements ReasoningProvider, StepProvider 
       const message = err instanceof Error ? err.message : 'Unknown model error';
       throw new Error(`Local model reasoning failed: ${message}`);
     }
+  }
+
+  /** Verifier call: short prompt, answers only "is the whole task done?". */
+  public async checkDone(task: string, context: UnifiedSanitizedContext, history: StepRecord[], observation?: Observation): Promise<{ done: boolean; summary: string }> {
+    const past = history
+      .map((h) => `${h.step}. ${h.action === 'TYPE' ? `TYPE "${h.text ?? ''}"` : h.action}${h.targetLabel ? ` "${h.targetLabel}"` : ''} -> ${h.outcome}${h.pageTitle ? ` (on "${h.pageTitle}")` : ''}`)
+      .join('\n');
+    let text = observation?.pageText?.join('\n') ?? '';
+    if (text.length > 1200) text = text.slice(0, 1200) + '\n…';
+    const content = await this.transport(
+      this.modelName,
+      [
+        { role: 'system', content: VERIFIER_PROMPT },
+        {
+          role: 'user',
+          content:
+            `Task: "${task}"\n\nActions taken:\n${past}\n\nCurrent page: "${context.pageTitle}" (${context.pageUrl})\n\n` +
+            `Page text:\n${text || '(none)'}\n\nMost relevant controls:\n${this.formatElements(context, 12)}\n\nIs the whole task complete? JSON only:`,
+        },
+      ],
+      DONE_SCHEMA
+    );
+    let parsed: { done?: unknown; answer?: unknown };
+    try {
+      parsed = JSON.parse(content);
+    } catch {
+      return { done: false, summary: '' };
+    }
+    return { done: parsed.done === true, summary: typeof parsed.answer === 'string' ? parsed.answer : '' };
   }
 
   /** ReasoningProvider contract: one action, no history. */

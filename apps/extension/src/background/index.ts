@@ -70,6 +70,7 @@ async function getSettings(): Promise<VeilBrowseSettings> {
     return {
       textModel: s?.textModel && MODEL_NAME.test(s.textModel) ? s.textModel : DEFAULT_SETTINGS.textModel,
       visionModel: s?.visionModel && MODEL_NAME.test(s.visionModel) ? s.visionModel : DEFAULT_SETTINGS.visionModel,
+      embedModel: s?.embedModel && MODEL_NAME.test(s.embedModel) ? s.embedModel : DEFAULT_SETTINGS.embedModel,
       timeoutSec: typeof s?.timeoutSec === 'number' && s.timeoutSec >= 30 && s.timeoutSec <= 3600 ? s.timeoutSec : DEFAULT_SETTINGS.timeoutSec,
     };
   } catch {
@@ -205,6 +206,31 @@ async function ollamaChat(body: Record<string, unknown>, timeoutMs: number): Pro
   } catch (err) {
     const aborted = err instanceof Error && err.name === 'AbortError';
     return { ok: false, error: aborted ? 'The local model timed out. On a slow computer, raise "Model time limit" in Settings or close other apps to free memory.' : 'Could not reach Ollama at 127.0.0.1:11434. Is it running?' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Local embeddings (Ollama /api/embed) for relevance ranking. Returns null if unavailable. */
+async function proxyEmbed(texts: unknown): Promise<{ ok: boolean; embeddings?: number[][]; error?: string }> {
+  if (!Array.isArray(texts) || texts.length === 0 || texts.length > 600 || !texts.every((t) => typeof t === 'string' && t.length <= 400)) {
+    return { ok: false, error: 'Invalid embedding request' };
+  }
+  const { embedModel } = await getSettings();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 60_000);
+  try {
+    const res = await fetch(`${OLLAMA_ENDPOINT}/api/embed`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: embedModel, input: texts, keep_alive: '30m' }),
+      signal: controller.signal,
+    });
+    if (!res.ok) return { ok: false, error: res.status === 404 ? `Embedding model "${embedModel}" not installed (ollama pull ${embedModel})` : `HTTP ${res.status}` };
+    const data = (await res.json()) as { embeddings?: number[][] };
+    return Array.isArray(data.embeddings) ? { ok: true, embeddings: data.embeddings } : { ok: false, error: 'No embeddings returned' };
+  } catch {
+    return { ok: false, error: 'Embedding model unreachable' };
   } finally {
     clearTimeout(timer);
   }
@@ -371,6 +397,10 @@ chrome.runtime.onMessage.addListener(
         sendResponse({ ok: true });
         return undefined;
       }
+
+      case 'EMBED_REQUEST':
+        void proxyEmbed(m.texts).then(sendResponse);
+        return true;
 
       case 'LLM_CHAT_REQUEST':
         void proxyLlmChat(message as LlmChatRequestMessage).then(sendResponse);
