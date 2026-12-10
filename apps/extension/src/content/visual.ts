@@ -64,6 +64,16 @@ export function buildVisualRequest(
     }
   }
 
+  // Embedded frames (payment widgets, chat boxes, other sites) are not scanned by the firewall,
+  // so their contents are unknown: black them out rather than let the vision model read them.
+  if (typeof document !== 'undefined') {
+    for (const frame of Array.from(document.querySelectorAll('iframe, frame, embed, object'))) {
+      const b = frame.getBoundingClientRect();
+      const r: Rect = { x: b.left, y: b.top, width: b.width, height: b.height };
+      if (intersectsViewport(r, viewport.width, viewport.height)) masks.push(r);
+    }
+  }
+
   return { payload: { task, masks, marks, viewport }, markToId };
 }
 

@@ -137,8 +137,12 @@ function getAccessibleLabel(element: HTMLElement): string | null {
   }
 
   const tag = element.tagName.toLowerCase();
-  if (tag === 'button' || tag === 'a') {
-    return element.textContent?.trim() || null;
+  const role = element.getAttribute('role');
+  if (tag === 'button' || tag === 'a' || role === 'button' || role === 'link' || role === 'menuitem') {
+    const text = element.textContent?.replace(/\s+/g, ' ').trim();
+    if (text) return text;
+    // Icon-only controls: fall back to the tooltip, image alt text, SVG title or icon class.
+    return getIconLabel(element);
   }
 
   const labelText = getAssociatedLabelText(element);
@@ -150,6 +154,55 @@ function getAccessibleLabel(element: HTMLElement): string | null {
   const title = element.getAttribute('title');
   if (title?.trim()) return title.trim();
 
+  return null;
+}
+
+/** Icon words found in class names, data attributes and icon-font names, mapped to a readable label. */
+const ICON_HINTS: Array<[RegExp, string]> = [
+  [/\b(?:trash|bin|delete|remove|garbage|dustbin)\b/i, 'delete'],
+  [/\b(?:close|dismiss|cross|xmark|times)\b/i, 'close'],
+  [/\b(?:send|paper-?plane)\b/i, 'send'],
+  [/\b(?:cart|basket|bag)\b/i, 'cart'],
+  [/\b(?:search|magnif(?:y|ier)|loupe)\b/i, 'search'],
+  [/\b(?:edit|pencil|pen)\b/i, 'edit'],
+  [/\b(?:settings|gear|cog)\b/i, 'settings'],
+  [/\b(?:logout|log-out|sign-?out|power-off)\b/i, 'log out'],
+  [/\b(?:menu|hamburger|bars)\b/i, 'menu'],
+  [/\b(?:share)\b/i, 'share'],
+  [/\b(?:download)\b/i, 'download'],
+  [/\b(?:upload)\b/i, 'upload'],
+  [/\b(?:pay|payment|credit-?card|wallet)\b/i, 'pay'],
+];
+
+/**
+ * Label for a control with no visible text (an icon button). Order: title, image alt,
+ * SVG <title>, then icon hints in class names / data-icon / data-testid of the control and its
+ * descendants. Returns null when nothing describes the control; the action validator then asks
+ * the user before clicking it.
+ */
+export function getIconLabel(element: HTMLElement): string | null {
+  const title = element.getAttribute('title')?.trim();
+  if (title) return title;
+  for (const img of Array.from(element.querySelectorAll('img[alt]'))) {
+    const alt = img.getAttribute('alt')?.trim();
+    if (alt) return alt;
+  }
+  for (const t of Array.from(element.querySelectorAll('svg title'))) {
+    const text = t.textContent?.trim();
+    if (text) return text;
+  }
+  const nodes = [element, ...Array.from(element.querySelectorAll('*')).slice(0, 20)];
+  const hints = nodes
+    .map((n) =>
+      [n.getAttribute('class'), n.getAttribute('data-icon'), n.getAttribute('data-testid'), n.getAttribute('name'), n.getAttribute('id')]
+        .filter(Boolean)
+        .join(' ')
+    )
+    .join(' ')
+    .replace(/[_]+/g, '-');
+  for (const [pattern, label] of ICON_HINTS) {
+    if (pattern.test(hints)) return `${label} (icon)`;
+  }
   return null;
 }
 

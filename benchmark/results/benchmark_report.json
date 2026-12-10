@@ -1,8 +1,8 @@
 {
-  "timestamp": "2026-09-20T15:10:19.308Z",
+  "timestamp": "2026-12-10T15:49:19.454Z",
   "environment": {
-    "nodeVersion": "v22.14.0",
-    "platform": "win32"
+    "nodeVersion": "v22.23.5",
+    "platform": "linux"
   },
   "detectionMetrics": {
     "totalTestCases": 23,
@@ -23,15 +23,15 @@
     "redactionCoverage": 1
   },
   "latencyMetrics": {
-    "domClassificationAvgMs": 0.389,
-    "visualScanAvgMs": 0.6,
-    "firewallSanitizationMs": 1,
-    "endToEndWorkflowMs": 2
+    "domClassificationAvgMs": 0,
+    "visualScanAvgMs": 0.2,
+    "firewallSanitizationMs": 0,
+    "endToEndWorkflowMs": 0
   },
   "resourceMetrics": {
-    "heapUsedMB": 0.73,
-    "heapTotalMB": 202.32,
-    "rssMB": 248.66
+    "heapUsedMB": 0.51,
+    "heapTotalMB": 270.37,
+    "rssMB": 359.6
   },
   "privacyViolations": {
     "totalEvaluatedSecrets": 18,

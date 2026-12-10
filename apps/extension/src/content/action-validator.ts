@@ -14,7 +14,7 @@ const ALLOWED_ACTIONS = new Set<string>(['CLICK', 'TYPE', 'SCROLL', 'WAIT', 'NAV
  * target needs the user's confirmation even if the model did not mark it destructive:
  * the model's own isDestructive flag is not trusted on its own.
  */
-const DESTRUCTIVE_LABEL = /\b(delete|remove|erase|discard|deactivate|close account|cancel (?:my )?(?:order|subscription|account)|unsubscribe|pay|purchase|buy|checkout|place order|order now|transfer|send|submit|confirm|publish|post|sign out|log ?out|reset)\b/i;
+const DESTRUCTIVE_LABEL = /\b(delete|remove|erase|discard|deactivate|close account|cancel (?:my )?(?:order|subscription|account)|unsubscribe|pay|purchase|buy|checkout|place order|order now|transfer|send|submit|confirm|publish|post|sign out|log ?out|reset|trash|bin)\b/i;
 
 const MAX_TYPE_LENGTH = 500;
 /** Text-entry controls the agent may type into (still subject to the sensitivity check). */
@@ -272,6 +272,17 @@ export function validateAction(
             decision: 'BLOCKED',
             action: click,
             reasons: [`Target element '${click.targetId}' is not interactable.`],
+          };
+        }
+
+        // A control with no label at all (an icon button we could not identify): we cannot tell
+        // whether it deletes, pays or sends, so the user decides.
+        if (!target.accessibleLabel?.trim() && !click.confirmedByUser) {
+          return {
+            valid: true,
+            decision: 'REQUIRES_CONFIRMATION',
+            action: click,
+            reasons: ['This control has no label, so its effect is unknown. It requires explicit user confirmation.'],
           };
         }
 
