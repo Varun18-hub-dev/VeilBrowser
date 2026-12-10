@@ -24,6 +24,7 @@ module.exports = (_env, argv) => {
     content: './src/content/index.ts',
     popup: './src/ui/popup.ts',
     sidepanel: './src/ui/sidepanel.ts',
+    offscreen: './src/offscreen/offscreen.ts',
   },
 
   output: {
@@ -46,6 +47,12 @@ module.exports = (_env, argv) => {
 
   module: {
     rules: [
+      // onnxruntime-web references its .wasm/.mjs with new URL(...); the offscreen page loads the
+      // copies in dist/ort/ instead, so don't emit a second (27 MB) copy.
+      {
+        test: /node_modules[\\/](onnxruntime-web|@huggingface[\\/]transformers)[\\/]/,
+        parser: { url: false, worker: false },
+      },
       {
         test: /\.ts$/,
         use: 'ts-loader',
@@ -74,6 +81,16 @@ module.exports = (_env, argv) => {
         { from: 'src/ui/popup.html', to: 'popup.html' },
         { from: 'src/ui/sidepanel.html', to: 'sidepanel.html' },
         { from: 'icons', to: 'icons' },
+        { from: 'src/offscreen/offscreen.html', to: 'offscreen.html' },
+        // Name-finder model (fetched once with `npm run fetch-ner-model`) and the ONNX runtime:
+        // packaged with the extension so nothing is downloaded at run time.
+        { from: 'models', to: 'models', noErrorOnMissing: true },
+        {
+          from: path.resolve(__dirname, '../../node_modules/onnxruntime-web/dist'),
+          to: 'ort',
+          globOptions: { ignore: ['**/*.map'] },
+          filter: (file) => /ort-wasm-simd-threaded\.asyncify\.(wasm|mjs)$/.test(file),
+        },
       ],
     }),
   ],

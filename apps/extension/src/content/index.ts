@@ -4,7 +4,8 @@ import { runPrivacyFirewall } from './firewall';
 import { LocalMockAgent } from './mock-agent';
 import { OllamaReasoningProvider, type ChatTransport } from './ollama-provider';
 import { runAgentLoop, type AgentStep, type Observation, type StepProvider, type StepRecord } from './agent-loop';
-import { collectPageTextDetailed } from './page-text';
+import { collectPageTextWithNames } from './page-text';
+import type { NerEntity } from './name-ner';
 import { buildVisualRequest, mapMarksToIds } from './visual';
 import { isSearchField } from './action-validator';
 import { rankByRelevance } from './relevance';
@@ -140,16 +141,41 @@ function bootstrap(): void {
     });
   }
 
+  // Names in free text: local NER model in the offscreen document, results cached per text block.
+  const nerCache = new Map<string, NerEntity[]>();
+  let nerWarned = false;
+  async function detectNames(texts: string[]): Promise<NerEntity[][]> {
+    const missing = [...new Set(texts.filter((t) => !nerCache.has(t)))];
+    if (missing.length) {
+      const r = (await chrome.runtime.sendMessage({ type: 'NER_REQUEST', texts: missing })) as
+        | { ok: boolean; entities?: NerEntity[][]; error?: string }
+        | undefined;
+      if (!r?.ok || !Array.isArray(r.entities) || r.entities.length !== missing.length) {
+        throw new Error(r?.error ?? 'name finder unavailable');
+      }
+      missing.forEach((t, i) => nerCache.set(t, r.entities![i]));
+    }
+    return texts.map((t) => nerCache.get(t) ?? []);
+  }
+
   let lastRedactedTextElements: Element[] = [];
-  function getPageText(): string[] {
-    const r = collectPageTextDetailed(document);
+  async function getPageText(): Promise<string[]> {
+    const r = await collectPageTextWithNames(document, detectNames);
     lastRedactedTextElements = r.redactedElements;
+    if (!r.nameModelRan && !nerWarned) {
+      nerWarned = true;
+      postToPanel({
+        type: 'AGENT_STATUS_UPDATE',
+        status: 'ANALYZING PAGE',
+        currentStep: 'Name finder model unavailable: names inside sentences are not removed (labelled names still are)',
+      });
+    }
     return r.blocks;
   }
 
   function makeVisualNotes(task: string, visionModel: string) {
     return async (context: UnifiedSanitizedContext): Promise<string | null> => {
-      getPageText(); // refresh the list of redacted text regions to black out
+      await getPageText(); // refresh the list of redacted text regions to black out
       const { payload, markToId } = buildVisualRequest(context, task, lastRedactedTextElements);
       const r = (await chrome.runtime.sendMessage({ type: 'VISUAL_PERCEPTION_REQUEST', payload: { ...payload, model: visionModel } })) as
         | LlmChatResponse

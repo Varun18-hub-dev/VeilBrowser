@@ -1,5 +1,6 @@
 import { VEILBROWSE_INTERNAL_ATTR } from './scanner';
 import { findPii } from './outbound-guard';
+import { scrubNames, type NameDetector } from './name-ner';
 
 /**
  * Privacy-safe reading of the page's visible text.
@@ -135,7 +136,7 @@ export function collectPageText(root: Document | HTMLElement = document, opts: P
 export function collectPageTextDetailed(
   root: Document | HTMLElement = document,
   opts: PageTextOptions = {}
-): { blocks: string[]; redactedElements: Element[] } {
+): { blocks: string[]; redactedElements: Element[]; blockElements: Element[][] } {
   const maxBlocks = opts.maxBlocks ?? 80;
   const maxBlockChars = opts.maxBlockChars ?? 240;
   const maxTotal = opts.maxTotalChars ?? 6000;
@@ -178,7 +179,8 @@ export function collectPageTextDetailed(
 
   const out: string[] = [];
   const redactedElements: Element[] = [];
-  const seen = new Set<string>();
+  const blockElements: Element[][] = [];
+  const seen = new Map<string, number>();
   let total = 0;
   let previousWasKey = false;
   for (const it of items) {
@@ -190,11 +192,33 @@ export function collectPageTextDetailed(
     // Mask in screenshots too: redacted values and anything the PII guard will catch ("Welcome back, Ajay").
     if (t.includes(REDACTED) || findPii(t).length > 0) redactedElements.push(it.el);
     if (t.length > maxBlockChars) t = t.slice(0, maxBlockChars - 1) + '…';
-    if (!t || seen.has(t)) continue;
-    seen.add(t);
+    if (!t) continue;
+    const dup = seen.get(t);
+    if (dup !== undefined) {
+      blockElements[dup].push(it.el); // same text elsewhere on the page: masked together
+      continue;
+    }
     if (total + t.length > maxTotal || out.length >= maxBlocks) break;
+    seen.set(t, out.length);
     out.push(t);
+    blockElements.push([it.el]);
     total += t.length;
   }
-  return { blocks: out, redactedElements };
+  return { blocks: out, redactedElements, blockElements };
+}
+
+/**
+ * collectPageTextDetailed + person names in free text, removed by the local NER model.
+ * When the model is unavailable, the rule-based redaction still applies and nameModelRan is false.
+ */
+export async function collectPageTextWithNames(
+  root: Document | HTMLElement,
+  detect: NameDetector,
+  opts: PageTextOptions = {}
+): Promise<{ blocks: string[]; redactedElements: Element[]; nameModelRan: boolean; namesMasked: number }> {
+  const r = collectPageTextDetailed(root, opts);
+  const s = await scrubNames(r.blocks, detect);
+  const redactedElements = [...r.redactedElements];
+  for (const i of s.changed) redactedElements.push(...r.blockElements[i]);
+  return { blocks: s.blocks, redactedElements, nameModelRan: s.modelRan, namesMasked: s.names };
 }

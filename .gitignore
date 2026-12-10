@@ -13,3 +13,6 @@ apps/extension/veilbrowse-*.zip
 
 # Chrome for Testing downloaded by @puppeteer/browsers
 chrome/
+
+# Name-finder model weights (npm run fetch-ner-model)
+apps/extension/models/

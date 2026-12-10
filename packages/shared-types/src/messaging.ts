@@ -33,7 +33,10 @@ export type VeilBrowseMessageType =
   // Content script -> background: screenshot + local vision model (sensitive regions masked)
   | 'VISUAL_PERCEPTION_REQUEST'
   // Content script -> background: embed sanitized control labels + task with a local model
-  | 'EMBED_REQUEST';
+  | 'EMBED_REQUEST'
+  // Content script -> background -> offscreen document: find person names in page text (local NER model)
+  | 'NER_REQUEST'
+  | 'NER_RUN';
 
 /** Base message — all messages extend this */
 export interface VeilBrowseMessage {

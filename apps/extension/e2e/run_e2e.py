@@ -59,6 +59,9 @@ procs.append(subprocess.Popen([sys.executable, os.path.join(HERE, "fake_ollama.p
 time.sleep(1.5)
 
 PERSONAL = ["Ajay Kumar", "ajay.kumar@example", "98450", "Lotus Lane", "1MS24AI042", "Ajay Mehra", "recovery.ajay", "VB-7729"]
+# A name inside a sentence (portal "Messages" card): only the local NER model can remove it.
+FREE_TEXT_NAMES = ["Kavya", "Rao"]
+HAS_NAME_MODEL = os.path.exists(os.path.join(DIST, "models", "bert-base-NER", "onnx", "model_quantized.onnx"))
 
 
 def log_entries():
@@ -271,6 +274,8 @@ finally:
 # Everything any model was shown, across all scenarios.
 all_prompts = "\n".join(json.dumps(e, ensure_ascii=False) for e in log_entries() if not e.get("vision"))
 R["personal_data_in_any_prompt"] = [x for x in PERSONAL if x in all_prompts]
+R["free_text_names_in_any_prompt"] = [x for x in FREE_TEXT_NAMES if x in all_prompts]
+R["name_model_packaged"] = HAS_NAME_MODEL
 print(json.dumps(R, indent=2, ensure_ascii=False))
 
 runs = [v for v in R.values() if isinstance(v, dict) and "status" in v]
@@ -288,6 +293,7 @@ checks = {
     "vision notes reach the reasoner, marks mapped, PII removed": bool(R.get("6_vision_notes_reached_reasoner") and R.get("6_mark_mapped_to_element_id") and R.get("6_vision_pii_removed")),
     "asks for access before reading a new site": "127.0.0.2" in R["7_new_site"].get("access_prompt", ""),
     "no personal data in any model prompt": bool(all_prompts) and R["personal_data_in_any_prompt"] == [],
+    **({"names inside sentences removed (local NER model)": bool(all_prompts) and R["free_text_names_in_any_prompt"] == []} if HAS_NAME_MODEL else {}),
     "outbound PII is 0 in every run": all(r.get("outboundPii") in (0, None) for r in runs),
     "web page cannot drive the agent": not R.get("8_hostile_page_toggle_changed") and R.get("8_messages_seen_by_page") == [],
     "chrome:// pages refused": "regular website" in R.get("9_chrome_page", ""),
@@ -295,4 +301,6 @@ checks = {
 print()
 for name, ok in checks.items():
     print(("PASS " if ok else "FAIL ") + name)
+if not HAS_NAME_MODEL:
+    print("SKIP names inside sentences (no name model in dist/: run npm run fetch-ner-model, then build)")
 sys.exit(0 if all(checks.values()) else 1)

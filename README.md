@@ -238,8 +238,10 @@ The regex-based visual PII detector in `visual-scanner.ts` (OCR tokens → sensi
 ### Build and load the extension
 ```bash
 npm install
+npm run fetch-ner-model --workspace=apps/extension   # once: name-finder model (~110 MB) into apps/extension/models
 npm run build:extension          # development build -> apps/extension/dist
 ```
+The name-finder model and its WebAssembly runtime are packaged inside the extension, so it makes no network requests of its own. Without the model the extension still works, but names inside sentences are not removed (the side panel says so).
 1. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, choose `apps/extension/dist`.
 2. Click the VeilBrowse toolbar icon to open the side panel.
 3. Open any website, type a task, click **Run Agent**. The first time on a site, Chrome asks to allow VeilBrowse on that site only.
@@ -323,10 +325,10 @@ Privacy checks = no personal data in any prompt, outbound PII 0, hostile page ca
 
 ## 8. Limitations
 
-- Names are only caught as key/value text ("Name: …"), next to a "Name" label, or after greetings ("Signed in as …"). A name in free text elsewhere (e.g. a chat message) is not detected; a local NER model would be the next step.
+- Names inside sentences ("Order placed by Ravi Kumar", a chat message) are found by a local BERT NER model ([`dslim/bert-base-NER`](https://huggingface.co/dslim/bert-base-NER), quantized ONNX, run with transformers.js in an offscreen page). It is trained on English news text, so Indian and unusual names are its weak spot; its recall on real pages is not measured yet.
 - The detection benchmark is 23 synthetic cases. It shows the rules work as designed, not real-world recall.
-- Destructive-action detection is keyword-based on the target's label; an unlabeled icon button is not recognized as destructive.
+- Destructive-action detection is keyword-based on the target's label. Icon buttons are labelled from their tooltip, image alt text, SVG title or icon class (a trash icon counts as "delete"), and a control with no label at all always needs the user's confirmation.
 - The e2e suite's task checks use scripted model replies by default; run it with `--real-ollama` to measure the real models. A 3B model will not solve every multi-step task.
 - Visual mode needs the all-sites permission (a Chrome restriction on screenshots).
-- Pages inside cross-origin iframes are not scanned.
+- Pages inside iframes are not scanned, so the agent cannot use controls inside them (for example an embedded payment form). For privacy, every iframe is blacked out in screenshots.
 - Found on flipkart.com (before ranking and the verifier): the agent kept going after the search, and could not find "Cart" because only the first 35 controls in page order reached the model. Both fixed and covered by the e2e suite; worth re-measuring with the real models.

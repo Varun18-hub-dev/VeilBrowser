@@ -319,6 +319,38 @@ async function visualPerception(req: VisualRequest, windowId: number): Promise<L
   );
 }
 
+// ---------------------------------------------------------------- name finder (NER)
+
+/** Create the offscreen document that hosts the NER model, once. */
+let creatingOffscreen: Promise<void> | null = null;
+async function ensureOffscreen(): Promise<void> {
+  const url = chrome.runtime.getURL('offscreen.html');
+  const contexts = await chrome.runtime.getContexts({ contextTypes: [chrome.runtime.ContextType.OFFSCREEN_DOCUMENT], documentUrls: [url] });
+  if (contexts.length) return;
+  if (!creatingOffscreen) {
+    creatingOffscreen = chrome.offscreen
+      .createDocument({ url: 'offscreen.html', reasons: [chrome.offscreen.Reason.WORKERS], justification: 'Run the local name-finder model on page text' })
+      .finally(() => {
+        creatingOffscreen = null;
+      });
+  }
+  await creatingOffscreen;
+}
+
+/** Forward page text to the local NER model. PRIVACY: never logged; stays in this browser. */
+async function runNerOffscreen(texts: unknown): Promise<{ ok: boolean; entities?: unknown[][]; error?: string }> {
+  if (!Array.isArray(texts) || texts.some((t) => typeof t !== 'string')) return { ok: false, error: 'Invalid NER request' };
+  try {
+    await ensureOffscreen();
+    const r = (await chrome.runtime.sendMessage({ target: 'offscreen', type: 'NER_RUN', texts })) as
+      | { ok: boolean; entities?: unknown[][]; error?: string }
+      | undefined;
+    return r ?? { ok: false, error: 'No reply from the name finder' };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
 // ---------------------------------------------------------------- messages
 
 chrome.runtime.onMessage.addListener(
@@ -397,6 +429,10 @@ chrome.runtime.onMessage.addListener(
         sendResponse({ ok: true });
         return undefined;
       }
+
+      case 'NER_REQUEST':
+        void runNerOffscreen(m.texts).then(sendResponse);
+        return true;
 
       case 'EMBED_REQUEST':
         void proxyEmbed(m.texts).then(sendResponse);

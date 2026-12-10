@@ -5,6 +5,7 @@
     "lib": ["ES2020", "DOM"],
     "strict": true,
     "esModuleInterop": true,
+    "skipLibCheck": true,
     "moduleResolution": "node",
     "sourceMap": true,
     "noUnusedLocals": true,

@@ -67,7 +67,7 @@ export interface LoopDeps {
   /** Fresh scan + privacy firewall for the current page state. */
   getContext: () => UnifiedSanitizedContext;
   /** Visible page text with key/value personal data already redacted. */
-  getPageText?: () => string[];
+  getPageText?: () => string[] | Promise<string[]>;
   /** Optional visual perception (redacted screenshot -> local vision model). */
   getVisualNotes?: (context: UnifiedSanitizedContext) => Promise<string | null>;
   lookup: (elementId: string) => HTMLElement | null;
@@ -157,7 +157,7 @@ export async function runAgentLoop(deps: LoopDeps): Promise<LoopResult> {
 
     // 2. Privacy protection: firewall output + outbound PII guard on every text channel.
     const guarded = guardOutboundContext(rawContext);
-    const text = guardTextBlocks(deps.getPageText?.() ?? [], 'pageText');
+    const text = guardTextBlocks((await deps.getPageText?.()) ?? [], 'pageText');
     const notes = visualNotes ? guardTextBlocks([visualNotes], 'visualNotes') : { blocks: [] as string[], findings: [] };
     piiMasked += guarded.findings.length + text.findings.length + notes.findings.length;
     const context = guarded.context;
